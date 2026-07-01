@@ -1,92 +1,252 @@
 const express = require("express");
-const fs = require("fs");
+const mongoose = require("mongoose");
 const path = require("path");
 
 const app = express();
+
 app.use(express.urlencoded({ extended: true }));
+
+mongoose.connect(process.env.MONGO_URI)
+    .then(() => console.log("Database connection established successfully."))
+    .catch((error) => console.error("Database connection failure:", error));
+
+const patientSchema = new mongoose.Schema({
+    studentName: { type: String, required: true },
+    dateOfAdmission: { type: String, required: true },
+    rollno: { type: String, required: true }
+});
+
+const Patient = mongoose.model("Patient", patientSchema);
 
 app.get("/", (req, res) => {
     res.sendFile(path.join(__dirname, "index.html"));
 });
 
-app.post("/register", (req, res) => {
-    const patientData = `Name: ${req.body.studentName}, Date: ${req.body.dateOfAdmission}, Illness: ${req.body.rollno}\n`;
-    fs.appendFileSync("student_registry.txt", patientData);
-    res.send(`
-        <div style="font-family: 'Segoe UI', sans-serif; text-align: center; background: linear-gradient(135deg, #e0f2fe 0%, #dbeafe 50%, #eff6ff 100%); min-height: 100vh; display: flex; justify-content: center; align-items: center; margin:0;">
-            <div style="background: white; padding: 40px; border-radius: 16px; box-shadow: 0 10px 30px rgba(43, 108, 176, 0.1); max-width: 400px; width: 100%;">
-                <div style="font-size: 3rem; margin-bottom: 15px;">✅</div>
-                <h3 style="color: #1e40af; margin-bottom: 25px; font-size: 1.4rem;">${req.body.studentName} Registered Successfully!</h3>
-                <a href="/" style="display: inline-block; padding: 12px 24px; background-color: #2563eb; color: white; text-decoration: none; border-radius: 8px; font-weight: 600; transition: 0.2s; box-shadow: 0 4px 12px rgba(37, 99, 235, 0.2);">Go back to main page</a>
-            </div>
-        </div>
-    `);
+app.post("/register", async (req, res) => {
+    try {
+        const patientData = new Patient({
+            studentName: req.body.studentName,
+            dateOfAdmission: req.body.dateOfAdmission,
+            rollno: req.body.rollno
+        });
+
+        await patientData.save();
+        
+        res.send(`
+            <!DOCTYPE html>
+            <html lang="en">
+            <head>
+                <meta charset="UTF-8">
+                <meta name="viewport" content="width=device-width, initial-scale=1.0">
+                <title>Submission Success</title>
+                <style>
+                    body { 
+                        font-family: 'Inter', BlinkMacSystemFont, sans-serif; 
+                        background-color: #0b0f19;
+                        background-image: radial-gradient(circle at top right, #1e1b4b, transparent);
+                        display: flex; 
+                        justify-content: center; 
+                        align-items: center; 
+                        height: 100vh; 
+                        margin: 0; 
+                        color: #f1f5f9; 
+                    }
+                    .neon-box { 
+                        background: #111827; 
+                        padding: 45px 35px; 
+                        border-radius: 12px; 
+                        border-top: 4px solid #06b6d4; 
+                        text-align: center; 
+                        max-width: 400px; 
+                        width: 85%; 
+                        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5); 
+                    }
+                    .status-circle { 
+                        font-size: 32px; 
+                        color: #06b6d4; 
+                        border: 3px solid #06b6d4;
+                        width: 70px;
+                        height: 70px;
+                        line-height: 64px;
+                        border-radius: 50%;
+                        margin: 0 auto 25px auto;
+                        box-shadow: 0 0 15px rgba(6, 182, 212, 0.3);
+                    }
+                    h3 { margin: 0 0 12px 0; color: #ffffff; font-size: 22px; letter-spacing: 0.5px; }
+                    p { color: #94a3b8; font-size: 14px; margin-bottom: 35px; line-height: 1.6; }
+                    .btn-link { 
+                        display: block; 
+                        background: #06b6d4; 
+                        color: #0b0f19; 
+                        text-decoration: none; 
+                        font-weight: 700; 
+                        padding: 12px; 
+                        border-radius: 6px; 
+                        text-transform: uppercase;
+                        font-size: 13px;
+                        letter-spacing: 1px;
+                        transition: all 0.2s ease;
+                    }
+                    .btn-link:hover { 
+                        background: #22d3ee; 
+                        box-shadow: 0 0 20px rgba(34, 211, 238, 0.4);
+                        transform: translateY(-1px);
+                    }
+                </style>
+            </head>
+            <body>
+                <div class="neon-box">
+                    <div class="status-circle">✓</div>
+                    <h3>Submission Complete</h3>
+                    <p>The record for <b>${req.body.studentName}</b> has been successfully pushed into the cluster repository.</p>
+                    <a href="/" class="btn-link">Return To Form</a>
+                </div>
+            </body>
+            </html>
+        `);
+    } catch (err) {
+        res.status(500).send("Database Write Error: " + err.message);
+    }
 });
 
-app.get("/students", (req, res) => {
-    if (fs.existsSync("student_registry.txt")) {
-        const rawData = fs.readFileSync("student_registry.txt", "utf8");
-        const lines = rawData.split("\n").filter(line => line.trim() !== "");
+app.get("/students", async (req, res) => {
+    try {
+        const records = await Patient.find({});
         
-        let tableRows = "";
-        lines.forEach(line => {
-            if (line.includes("undefined")) return;
-
-            let name = "-", date = "-", illness = "-";
-            
-            const nameMatch = line.match(/Name:\s*([^,]+)/);
-            const dateMatch = line.match(/Date:\s*([^,]+)/);
-            const illnessMatch = line.match(/Illness:\s*(.+)/) || line.match(/Roll No:\s*(.+)/);
-
-            if (nameMatch) name = nameMatch[1].trim();
-            if (dateMatch) date = dateMatch[1].trim();
-            if (illnessMatch) illness = illnessMatch[1].trim();
-
-            tableRows += `
-                <tr style="border-bottom: 1px solid #e2e8f0; transition: background 0.2s;">
-                    <td style="padding: 14px 15px; font-weight: 500; color: #1e293b;">${name}</td>
-                    <td style="padding: 14px 15px; color: #64748b;">${date}</td>
-                    <td style="padding: 14px 15px;"><span style="background-color: #e0f2fe; color: #0369a1; padding: 6px 12px; border-radius: 6px; font-size: 0.85rem; font-weight: 600;">${illness}</span></td>
+        let outputRows = "";
+        records.forEach((item, i) => {
+            outputRows += `
+                <tr class="data-row">
+                    <td class="col-id">${i + 1}</td>
+                    <td class="col-name">${item.studentName}</td>
+                    <td><span class="date-chip">${item.dateOfAdmission}</span></td>
+                    <td><span class="status-pill">${item.rollno}</span></td>
                 </tr>
             `;
         });
 
+        if (records.length === 0) {
+            outputRows = `<tr><td colspan="4" class="empty-state">No current terminal logs found in database.</td></tr>`;
+        }
+
         res.send(`
-            <div style="font-family: 'Segoe UI', sans-serif; background: linear-gradient(135deg, #e0f2fe 0%, #dbeafe 50%, #eff6ff 100%); min-height: 100vh; padding: 40px 20px; display: flex; flex-direction: column; align-items: center; margin:0; box-sizing: border-box;">
-                <div style="background: white; padding: 35px; border-radius: 16px; box-shadow: 0 10px 30px rgba(43, 108, 176, 0.1); max-width: 700px; width: 100%;">
-                    <h2 style="color: #1e40af; margin-top: 0; border-bottom: 2px solid #f1f5f9; padding-bottom: 15px; text-align: center; font-weight: 700;">🏥 Registered Patients List</h2>
-                    <div style="overflow-x: auto; margin: 20px 0; border-radius: 8px; border: 1px solid #e2e8f0;">
-                        <table style="width: 100%; border-collapse: collapse; text-align: left;">
+            <!DOCTYPE html>
+            <html lang="en">
+            <head>
+                <meta charset="UTF-8">
+                <meta name="viewport" content="width=device-width, initial-scale=1.0">
+                <title>System Console Logs</title>
+                <style>
+                    body { 
+                        font-family: 'Inter', BlinkMacSystemFont, sans-serif; 
+                        background: #0b0f19; 
+                        margin: 0; 
+                        padding: 50px 25px; 
+                        color: #e2e8f0; 
+                    }
+                    .panel-container { 
+                        background: #111827; 
+                        padding: 35px; 
+                        border-radius: 16px; 
+                        border: 1px solid #1e293b; 
+                        max-width: 1000px; 
+                        margin: 0 auto;
+                        box-shadow: 0 20px 40px rgba(0,0,0,0.6);
+                    }
+                    .panel-header { 
+                        display: flex; 
+                        justify-content: space-between; 
+                        align-items: center; 
+                        border-bottom: 1px solid #1e293b; 
+                        padding-bottom: 25px; 
+                        margin-bottom: 25px; 
+                    }
+                    h2 { 
+                        margin: 0; 
+                        font-size: 22px; 
+                        font-weight: 600; 
+                        color: #ffffff; 
+                        border-left: 4px solid #06b6d4;
+                        padding-left: 12px;
+                    }
+                    .action-btn { 
+                        background: transparent; 
+                        color: #06b6d4; 
+                        text-decoration: none; 
+                        padding: 10px 20px; 
+                        border-radius: 6px; 
+                        font-weight: 600; 
+                        font-size: 13px; 
+                        border: 1px solid #06b6d4; 
+                        text-transform: uppercase;
+                        letter-spacing: 0.5px;
+                        transition: all 0.2s ease; 
+                    }
+                    .action-btn:hover { 
+                        background: rgba(6, 182, 212, 0.1);
+                        box-shadow: 0 0 15px rgba(6, 182, 212, 0.2);
+                    }
+                    .wrapper-table { overflow-x: auto; }
+                    table { width: 100%; border-collapse: collapse; text-align: left; }
+                    th { 
+                        color: #64748b; 
+                        font-size: 12px; 
+                        font-weight: 600; 
+                        padding: 15px; 
+                        border-bottom: 1px solid #1e293b; 
+                        text-transform: uppercase; 
+                        letter-spacing: 1px; 
+                    }
+                    td { padding: 16px 15px; border-bottom: 1px solid #1e293b; color: #cbd5e1; font-size: 14px; }
+                    .data-row:hover td { background: #1f2937; }
+                    .col-id { color: #06b6d4; font-weight: 700; }
+                    .col-name { font-weight: 500; color: #ffffff; }
+                    .date-chip { 
+                        color: #94a3b8; 
+                        font-size: 13px; 
+                    }
+                    .status-pill { 
+                        background: #1e293b; 
+                        border: 1px solid #334155; 
+                        color: #38bdf8; 
+                        padding: 4px 12px; 
+                        border-radius: 4px; 
+                        font-size: 12px; 
+                        font-weight: 600; 
+                    }
+                    .empty-state { text-align: center; color: #475569; padding: 40px 0; font-style: italic; }
+                </style>
+            </head>
+            <body>
+                <div class="panel-container">
+                    <div class="panel-header">
+                        <h2>Central Data Log Registry</h2>
+                        <a href="/" class="action-btn">New Entry</a>
+                    </div>
+                    <div class="wrapper-table">
+                        <table>
                             <thead>
-                                <tr style="background-color: #f8fafc; border-bottom: 2px solid #e2e8f0;">
-                                    <th style="padding: 14px 15px; color: #475569; font-weight: 600;">Patient Name</th>
-                                    <th style="padding: 14px 15px; color: #475569; font-weight: 600;">Admission Date</th>
-                                    <th style="padding: 14px 15px; color: #475569; font-weight: 600;">Illness / Detail</th>
+                                <tr>
+                                    <th style="width: 10%">Index</th>
+                                    <th style="width: 40%">Subject Identity</th>
+                                    <th style="width: 25%">Log Date</th>
+                                    <th style="width: 25%">Reference Code</th>
                                 </tr>
                             </thead>
                             <tbody>
-                                ${tableRows ? tableRows : '<tr><td colspan="3" style="text-align:center; padding:20px; color:#94a3b8;">No valid records found.</td></tr>'}
+                                ${outputRows}
                             </tbody>
                         </table>
                     </div>
-                    <div style="text-align: center; margin-top: 25px;">
-                        <a href="/" style="color: #2563eb; text-decoration: none; font-weight: 600; font-size: 0.95rem;">← Go back to main page</a>
-                    </div>
                 </div>
-            </div>
+            </body>
+            </html>
         `);
-    } else {
-        res.send(`
-            <div style="font-family: 'Segoe UI', sans-serif; background: linear-gradient(135deg, #e0f2fe 0%, #dbeafe 50%, #eff6ff 100%); min-height: 100vh; display: flex; justify-content: center; align-items: center; margin:0;">
-                <div style="background: white; padding: 40px; border-radius: 16px; box-shadow: 0 10px 30px rgba(43, 108, 176, 0.1); text-align: center; max-width: 400px; width: 100%;">
-                    <h2 style="color: #64748b; margin-bottom: 20px; font-weight: 600;">No patients registered yet.</h2>
-                    <a href="/" style="color: #2563eb; text-decoration: none; font-weight: 600;">← Go back to main page</a>
-                </div>
-            </div>
-        `);
+    } catch (error) {
+        res.status(500).send("Data Pipeline Interrupted: " + error.message);
     }
 });
 
 app.listen(3000, () => {
-    console.log("Server is running on http://localhost:3000");
+    console.log("Server operating on port 3000");
 });
